@@ -142,6 +142,7 @@ Quick things to try against the seeded data (details in `docs/api-contract.md` �
 - `GET /api/v1/equipment?overdue=true` as staff → equipment IDs 2 and 10. Equipment 4 has a certificate but remains `out_of_service` (approval never changes operational status).
 - `GET /api/v1/reports/pending-review` as `reviewer@calibpro.test` → reports 2 and 3; as `approver@calibpro.test` → report 4; as `admin@calibpro.test` → reports 2, 3, 4.
 - `customer@cairo-med.test` (CMC) sees requests 1, 2, 5, 7, 8, 10, reports 2, 3, 5, 6, and certificates 1, 2. `customer2@alex-lab.test` (ADL) sees requests 3, 4, 6, 9, 11, report 4 only, and no certificates; cross-organization access returns `403`.
+- `GET /api/v1/engineers` as `admin@calibpro.test` or `ops@calibpro.test` returns the two seeded engineers (3 Karim Mostafa, 4 Youssef Tarek, both active); other roles receive `403`.
 - Replaying `POST /api/v1/reports/2/submit` as `engineer2@calibpro.test` with `{"idempotency_key":"seed-infusion-pump-v1"}` → `200` with `meta.idempotent_replay = true`.
 - Report 7 (returned, no draft): submitting directly returns `409 REVISION_REQUIRED`; replaying `seed-centrifuge-v1` with no draft yet returns `200` replay; after saving a draft (`PUT /reports/7/draft`), that old key returns `409 IDEMPOTENCY_KEY_REUSED` and a new key is needed.
 
@@ -176,11 +177,11 @@ In this XAMPP environment the MySQL-mode suite takes about 2.5 minutes because o
 
 | Check | Result |
 |---|---|
-| PHPUnit on SQLite `:memory:` | `OK (67 tests, 1856 assertions)` in 13.6 s |
-| PHPUnit on MariaDB `medical_calibration_test` | `OK (67 tests, 1856 assertions)` in 2 min 26 s |
+| PHPUnit on SQLite `:memory:` | `OK (73 tests, 2018 assertions)` in 18.1 s |
+| PHPUnit on MariaDB `medical_calibration_test` | `OK (73 tests, 2018 assertions)` in 1 min 44 s |
 | End-to-end HTTP smoke run against `php artisan serve` (106 checks covering auth, RBAC, isolation, workflow, idempotency, certificates, notifications, audit, dashboards) | `PASSED: 106  FAILED: 0` |
 
-Test suites live in `tests/Feature` (`AuthTest`, `AuthorizationTest`, `OrganizationIsolationTest`, `CalibrationRequestTest`, `CalibrationWorkflowTest`, `EquipmentTest`, `DashboardTest`, `NotificationTest`, `AuditLogTest`) and `tests/Unit`.
+Test suites live in `tests/Feature` (`AuthTest`, `AuthorizationTest`, `OrganizationIsolationTest`, `CalibrationRequestTest`, `CalibrationWorkflowTest`, `EquipmentTest`, `EngineerDirectoryTest`, `DashboardTest`, `NotificationTest`, `AuditLogTest`) and `tests/Unit`.
 
 > The HTTP smoke run mutates the main database. Restore the pristine demo state afterwards with `php artisan migrate:fresh --seed --force` (or restore a backup of `medical_calibration`).
 
@@ -205,6 +206,7 @@ Test suites live in `tests/Feature` (`AuthTest`, `AuthorizationTest`, `Organizat
 ### Calibration requests
 - Request creation with 1–50 equipment items (each becomes its own report when work is created), priority, and customer/branch validation; request list/show with scoping and filters.
 - Workflow actions: `acknowledge`, `schedule` (creates a `SCHEDULED` appointment, cancelling a prior scheduled one on reschedule), `assign-engineer` (records assignment history), `cancel` (staff for `NEW`/`UNDER_REVIEW`/`SCHEDULED`, customers for own `NEW`/`UNDER_REVIEW`).
+- Engineer directory: `GET /api/v1/engineers` (`admin`, `customer_service`) lists all users with role `field_engineer` for assignment screens, ordered by name then id, with `is_active` (e.g. `is_active=true` for assignable engineers) and `search` (name/email/phone) filters and standard pagination. Non-engineer users are never returned and other roles get `403`.
 - Request status is always derived server-side; clients never send status values.
 
 ### Field engineer tasks & calibration reports
@@ -262,7 +264,7 @@ Test suites live in `tests/Feature` (`AuthTest`, `AuthorizationTest`, `Organizat
 ## 7. Known limitations and notes
 
 **Scope / API surface**
-- No user-management endpoints: no registration, password reset, user CRUD, or "list users/engineers" endpoint. Assigning an engineer requires the ID of an existing active `field_engineer` (use the seeded IDs or database fixtures in development).
+- No user-management endpoints: no registration, password reset, or user create/update/delete. The only user listing is the read-only engineer directory `GET /api/v1/engineers` (`admin`/`customer_service` only, `field_engineer` users only, paginated like other lists; filterable only by `is_active` and `search`, not by organization, branch, or skill). Assigning an engineer requires the ID of an existing active `field_engineer` (from `GET /api/v1/engineers?is_active=true`, the seeded IDs, or database fixtures in development).
 - Each user has exactly one role.
 - No refresh-token flow and no token expiry (`sanctum.expiration = null`); logout deletes only the current token. A token cannot be individually revoked through an API other than logging out with it.
 - No report deletion or reopen, no certificate revocation or re-issue (`REVOKED` status and revocation fields exist in the schema/resource only), and no delete endpoints for equipment, organizations, branches, or categories.

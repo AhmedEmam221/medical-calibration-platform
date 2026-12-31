@@ -9,7 +9,7 @@ REST API for the Medical Device Calibration Management Platform. It is the singl
 - **Timestamps:** ISO-8601 UTC, e.g. `2026-12-29T22:40:09.000000Z`; date-only fields use `YYYY-MM-DD`
 - **Server timezone:** UTC (`config/app.php`)
 
-All behavior described here is implemented and covered by the automated feature tests (`tests/Feature`, 67 tests / 1,856 assertions on SQLite and MySQL) and a 106-check HTTP smoke run against a real `php artisan serve` process.
+All behavior described here is implemented and covered by the automated feature tests (`tests/Feature`, 73 tests / 2,018 assertions on SQLite and MySQL) and a 106-check HTTP smoke run against a real `php artisan serve` process.
 
 ---
 
@@ -151,6 +151,7 @@ Every controller authorizes through a policy (plus `role:` middleware on dashboa
 | Delete equipment document | `admin`, `customer_service` |
 | Create calibration request | `admin`, `customer_service`, `customer` (own organization only) |
 | Acknowledge / schedule / assign engineer | `admin`, `customer_service` |
+| List engineers (`GET /engineers`) | `admin`, `customer_service` |
 | Cancel request | `admin`, `customer_service` (from `NEW`/`UNDER_REVIEW`/`SCHEDULED`); `customer` (own organization, from `NEW`/`UNDER_REVIEW`) |
 | Engineer task list/detail/start | `field_engineer` (own assignments; start requires active assignment), `admin` |
 | Create report | `admin` or actively assigned `field_engineer` |
@@ -1141,6 +1142,70 @@ Query filters:
 
 Success `200`: paginated `AuditLogResource[]`, ordered by `id` desc.
 
+### 5.14 Engineer directory
+
+#### `GET /engineers`
+
+Role: `admin` or `customer_service` (policy `UserPolicy::viewAny`; other roles receive `403 FORBIDDEN`). Returns users whose `role` is `field_engineer` — the same set accepted by `POST /calibration-requests/{id}/assign-engineer`. Non-engineer users are never returned. No audit log event.
+
+Query filters:
+
+| Param | Behavior |
+|---|---|
+| `is_active` | optional boolean (`true`/`false`/`1`/`0`). `true`/`1`: only active engineers (the ones that can be assigned). `false`/`0`: only inactive engineers. Omitted: active and inactive engineers. |
+| `search` | optional string, max 100. Case-insensitive substring match against `name`, `email`, or `phone`. Empty string is ignored. |
+| `page`, `per_page` | pagination (default **15**, max 100) |
+
+Success `200`: paginated `UserResource[]` (§4.1), ordered by `name` ascending, then `id` ascending, with the standard pagination `meta`. `password` and `remember_token` are never included.
+
+Example (`admin@calibpro.test` or `ops@calibpro.test` on clean seeded data):
+
+```json
+{
+  "success": true,
+  "message": "Engineers retrieved.",
+  "data": [
+    {
+      "id": 3,
+      "name": "Karim Mostafa",
+      "email": "engineer1@calibpro.test",
+      "role": "field_engineer",
+      "role_label": "Field Engineer",
+      "phone": "+20 100 000 0103",
+      "job_title": "Senior Field Service Engineer",
+      "is_active": true,
+      "organization_id": 1,
+      "branch_id": null,
+      "organization": { "id": 1, "name": "Apex Medical Calibration Services", "type": "calibration_company", "code": "AMCS" },
+      "branch": null,
+      "organization_ids": [1],
+      "created_at": "2026-12-29T22:39:14.000000Z",
+      "updated_at": "2026-12-29T22:39:14.000000Z"
+    },
+    {
+      "id": 4,
+      "name": "Youssef Tarek",
+      "email": "engineer2@calibpro.test",
+      "role": "field_engineer",
+      "role_label": "Field Engineer",
+      "phone": "+20 100 000 0104",
+      "job_title": "Field Service Engineer",
+      "is_active": true,
+      "organization_id": 1,
+      "branch_id": null,
+      "organization": { "id": 1, "name": "Apex Medical Calibration Services", "type": "calibration_company", "code": "AMCS" },
+      "branch": null,
+      "organization_ids": [1],
+      "created_at": "2026-12-29T22:39:14.000000Z",
+      "updated_at": "2026-12-29T22:39:14.000000Z"
+    }
+  ],
+  "meta": { "current_page": 1, "per_page": 15, "total": 2, "last_page": 1, "from": 1, "to": 2 }
+}
+```
+
+Errors: `401 UNAUTHENTICATED`, `403 ACCOUNT_DISABLED`, `403 FORBIDDEN`, `422 VALIDATION_ERROR` (invalid `is_active` or `search`), `429 TOO_MANY_REQUESTS`.
+
 ---
 
 ## 6. Workflow rules
@@ -1454,6 +1519,7 @@ Useful seeded facts for manual/API testing:
 - `GET /reports/pending-review` as `reviewer@calibpro.test` initially returns reports 2 (`SUBMITTED`) and 3 (`UNDER_TECHNICAL_REVIEW` claimed by the reviewer); as `approver@calibpro.test` returns report 4; as `admin@calibpro.test` returns reports 2, 3, 4.
 - Customer CMC (`customer@cairo-med.test`) sees requests 1, 2, 5, 7, 8, 10; reports 2, 3, 5, 6; certificates 1, 2. Customer ADL (`customer2@alex-lab.test`) sees requests 3, 4, 6, 9, 11, report 4 only (reports 1 and 7 are hidden), and no certificates; the ADL customer receives `403` for CMC request 10, CMC report 3, CMC certificate 1, and CMC users' notifications.
 - Engineer 1 dashboard initially: tasks total 4 (requests 5, 6, 10, 11), active 3, completed 1; reports total 4 (reports 1, 5, 6, 7), drafts 2 (report 1 `DRAFT` + report 7 `RETURNED_FOR_CORRECTION`).
+- `GET /engineers` as `admin@calibpro.test` or `ops@calibpro.test` returns the two seeded engineers: 3 (Karim Mostafa) and 4 (Youssef Tarek), both active, ordered by name; other roles receive `403 FORBIDDEN`.
 - Report 2 is already submitted with key `seed-infusion-pump-v1`; replaying `POST /reports/2/submit` as engineer2 with that key and no new draft returns `200` with `meta.idempotent_replay = true`.
 - Report 7 is `RETURNED_FOR_CORRECTION` with no unsubmitted draft and seed key `seed-centrifuge-v1`:
   - submitting directly without a key, or with a different key → `409 REVISION_REQUIRED` (no draft to submit yet);
@@ -1467,7 +1533,7 @@ Useful seeded facts for manual/API testing:
 
 These are intentionally outside the current contract; clients must not assume endpoints for them exist:
 
-- No user management, registration, password reset, or "list users/engineers" endpoint. User data is only returned through auth, summaries, and resource relations. Assigning an engineer requires an existing active field-engineer user ID (use seeded IDs or DB fixtures in development).
+- No user management: no registration, password reset, user create/update/delete, or general user directory endpoint. The only user listing is the read-only engineer directory `GET /engineers` (§5.14, `admin` and `customer_service` only), which returns `field_engineer` users only. User data is otherwise returned only through auth, summaries, and resource relations. Assigning an engineer requires an existing active field-engineer user ID (from `GET /engineers?is_active=true`, the seeded IDs, or DB fixtures in development).
 - No refresh-token endpoint; tokens have no expiry and only logout revokes the current token.
 - No report deletion, report reopen, certificate revocation, or certificate re-issue endpoint. `REVOKED` status and revocation fields exist in the schema/resource only.
 - No equipment deletion, organization/branch/category deletion, or equipment document listing across equipment.

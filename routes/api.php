@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\CalibrationReportController;
 use App\Http\Controllers\Api\V1\CalibrationRequestController;
 use App\Http\Controllers\Api\V1\CertificateController;
 use App\Http\Controllers\Api\V1\DashboardController;
+use App\Http\Controllers\Api\V1\EngineerController;
 use App\Http\Controllers\Api\V1\EngineerTaskController;
 use App\Http\Controllers\Api\V1\EquipmentCategoryController;
 use App\Http\Controllers\Api\V1\EquipmentController;
@@ -79,6 +80,9 @@ Route::prefix('v1')->group(function () {
         Route::post('calibration-requests/{calibration_request}/assign-engineer', [CalibrationRequestController::class, 'assignEngineer']);
         Route::post('calibration-requests/{calibration_request}/cancel', [CalibrationRequestController::class, 'cancel']);
         Route::post('calibration-requests/{calibration_request}/reports', [CalibrationReportController::class, 'store']);
+
+        // Engineer directory (admin + customer_service)
+        Route::get('engineers', [EngineerController::class, 'index']);
 
         // Engineer tasks (field_engineer + admin)
         Route::get('engineer/tasks', [EngineerTaskController::class, 'index']);
